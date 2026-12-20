@@ -68,10 +68,10 @@ def verdict(r: dict, rule: dict) -> dict:
     return {"lines": lines, "concentrated": bool(few), "PASS": bool(all(v for v in lines.values() if v is not None))}
 
 
-def extras(w, ph, reb) -> dict:
-    return {"holdout_2x_fees": summarize(backtest(w, ph, start=H, rebalance=reb, fee=0.002), with_attr=False),
-            "holdout_no_funding": summarize(backtest(w, ph, start=H, rebalance=reb, funding=False), with_attr=False),
-            "holdout_one_day_late": summarize(backtest(w.shift(24).fillna(0.0), ph, start=H, rebalance=reb), with_attr=False),
+def extras(w, ph, reb, hx) -> dict:
+    return {"holdout_2x_fees": summarize(backtest(w, ph, start=hx, rebalance=reb, fee=0.002), with_attr=False),
+            "holdout_no_funding": summarize(backtest(w, ph, start=hx, rebalance=reb, funding=False), with_attr=False),
+            "holdout_one_day_late": summarize(backtest(w.shift(24).fillna(0.0), ph, start=hx, rebalance=reb), with_attr=False),
             "frozen_positions_full": frozen_pnl(backtest(w, ph, start=DEV_START, rebalance=reb), ph.valid)}
 
 
@@ -80,13 +80,20 @@ def main():
         raise SystemExit("docs/FREEZE.json does not exist: freeze and push first")
     fz = json.loads(FREEZE_FILE.read_text(encoding="utf-8"))
     OUT.mkdir(parents=True, exist_ok=True)
-    if (OUT / "holdout.json").exists() and "--again" not in sys.argv:
+    # --dry: rehearsal of this whole script on DEV data only (the "holdout" is the last dev year, already seen);
+    # nothing sealed is loaded and the output goes to dry.json. It only proves the script runs end to end.
+    dry = "--dry" in sys.argv
+    out_name = "dry" if dry else "holdout"
+    if not dry and (OUT / "holdout.json").exists() and "--again" not in sys.argv:
         raise SystemExit("the holdout was already read (results/holdout/holdout.json exists)")
-    pday = load_d1x(dev=False)
-    ph = load_h1(dev=False, fields=["fund_charge"])
+    pday = load_d1x(dev=dry)
+    ph = load_h1(dev=dry, fields=["fund_charge"])
     pday_dev = load_d1x(dev=True)
+    if dry:
+        pday_dev = pday_dev.window(None, H - pd.Timedelta(days=365) - pd.Timedelta("1D"))
+    hx = H - pd.Timedelta(days=365) if dry else H
     T = ph.index[-1] + pd.Timedelta("1h")
-    print(f"H = {H}   T = {T}   holdout = {(T - H).days} days", flush=True)
+    print(f"{'DRY RUN on dev data  ' if dry else ''}H = {hx}   T = {T}   holdout = {(T - hx).days} days", flush=True)
     weights, results, navs, coins = {}, {}, {}, {}
     rule = fz["pass_rule"]
     for c in fz["candidates"]:
@@ -107,13 +114,13 @@ def main():
         w = w * float(c.get("scale", 1.0))
         reb = getattr(mod, "REBALANCE", None)
         r = {"file": c["file"], "scale": c.get("scale", 1.0), "weights_equal_on_dev_rows": same}
-        for seg, (s, e) in {"dev": (DEV_START, H), "holdout": (H, None), "full": (DEV_START, None)}.items():
+        for seg, (s, e) in {"dev": (DEV_START, hx), "holdout": (hx, None), "full": (DEV_START, None)}.items():
             res = backtest(w, ph, start=s, end=e, rebalance=reb)
             r[seg] = summarize(res)
             navs[f"{c['name']}|{seg}"] = res.nav.resample("1D").last()
             if seg == "holdout":
                 coins[c["name"]] = attribution(res)["by_coin"]          # each coin's P&L in the sealed year (NAV fractions)
-        r.update(extras(w, ph, reb))
+        r.update(extras(w, ph, reb, hx))
         r["verdict"] = verdict(r, rule)
         results[c["name"]] = r
         hh = r["holdout"]
@@ -124,11 +131,11 @@ def main():
         w = sum(weights[n] * float(x) for n, x in b["parts"].items())
         r = {"parts": b["parts"]}
         reb = b.get("rebalance", "1D")
-        for seg, (s, e) in {"dev": (DEV_START, H), "holdout": (H, None), "full": (DEV_START, None)}.items():
+        for seg, (s, e) in {"dev": (DEV_START, hx), "holdout": (hx, None), "full": (DEV_START, None)}.items():
             res = backtest(w, ph, start=s, end=e, rebalance=reb)
             r[seg] = summarize(res)
             navs[f"{b['name']}|{seg}"] = res.nav.resample("1D").last()
-        r.update(extras(w, ph, reb))
+        r.update(extras(w, ph, reb, hx))
         r["verdict"] = verdict(r, rule)
         results[b["name"]] = r
         hh = r["holdout"]
@@ -137,15 +144,16 @@ def main():
     # market yardsticks for the same window (not strategies: context only)
     c = ph.close
     for name in ("btc", "eth"):
-        navs[f"{name}|buy-and-hold"] = (c[name].loc[H:] / c[name].loc[H:].iloc[0] * 100_000.0).resample("1D").last()
-    pd.DataFrame(navs).to_parquet(OUT / "nav_daily.parquet")
-    pd.DataFrame(coins).to_parquet(OUT / "by_coin_holdout.parquet")
+        px = c[name].loc[hx - pd.Timedelta("1h"):]
+        navs[f"{name}|buy-and-hold"] = (px / px.iloc[0] * 100_000.0).resample("1D").last()
+    pd.DataFrame(navs).to_parquet(OUT / f"nav_daily_{out_name}.parquet")
+    pd.DataFrame(coins).to_parquet(OUT / f"by_coin_{out_name}.parquet")
     print("\nPASS RULE (docs/SPEC.md), sealed year")
     for n, r in results.items():
         print(f"  {n:28s} {'PASS  ' if r['verdict']['PASS'] else 'FAILED'} " + "  ".join(f"[{'-' if v is None else 'x' if v else ' '}] {k}" for k, v in r["verdict"]["lines"].items()))
-    (OUT / "holdout.json").write_text(json.dumps({"H": str(H), "T": str(T), "freeze": fz, "results": results}, indent=1, default=str),
-                                      encoding="utf-8")
-    print("written", OUT / "holdout.json")
+    (OUT / f"{out_name}.json").write_text(json.dumps({"H": str(hx), "T": str(T), "dry_run": dry, "freeze": fz, "results": results},
+                                                     indent=1, default=str), encoding="utf-8")
+    print("written", OUT / f"{out_name}.json")
 
 
 if __name__ == "__main__":
