@@ -34,7 +34,7 @@ row t is what was known at the CLOSE of bar t** (daily bar t closes at 00:00 UTC
 | open high low close | candle; `close` is flat-filled over gaps, NaN before listing |
 | volume qvol trades | base volume, quote (USDT) volume, number of trades |
 | tbq | taker BUY quote volume (aggressive buys). Taker imbalance = `2*tbq/qvol - 1` |
-| valid nvalid | bar present / number of 5m bars present |
+| valid nvalid | bar TRADED (at least one trade) / number of 5m bars with trades. A zero-trade candle is not a bar |
 | rv rvp | realized variance from 5m closes; its up-move part |
 | fund_charge | ENGINE ONLY (never a signal): funding rate charged on the position held over the bar |
 | fund_cum | SIGNAL: cumulative settled funding known at the close. `fund_cum.diff(n)` = funding of the last n bars |
@@ -56,6 +56,16 @@ about half the coins (most of the liquid ones).
 `load_m5(["btc", "eth"], dev=True)` gives 5-minute candles (+ `fund_charge`) for a few coins.
 BTC, ETH, SOL, BNB, XRP, DOGE have full history; most coins list later and many die (the universe is
 survivorship-free, keep it that way: choose coins by a rule known at the time, e.g. `liq_rank <= 50`).
+
+Dead coins (fixed after the audit, 2026-12-21): after a delisting the exchange keeps printing frozen candles
+with zero trades and default funding. They are not bars here: `valid` is False, the price is carried flat,
+nothing can be bought or sold, and no funding is charged once a coin has not traded for 72 hours. A position
+still open when a coin dies stays frozen at its last traded price (= settled there). Seven symbols were
+delisted and listed again later under the same name (ctk, cvc, cvx, icp, mavia, slp, tlm): their history has
+a dead stretch of months in the middle. Positioning snapshots (`oi`, long/short ratios) are carried forward
+with no age limit and can be days old for a coin whose feed stopped. Holes of the public archive
+(2022-02-26..28 and 2022-04-01..02 for ~48 coins) are filled from the exchange's REST history
+(`scripts/dl_patch.py`).
 
 ## The account engine (the only source of performance numbers)
 

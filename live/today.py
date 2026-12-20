@@ -107,9 +107,9 @@ def build_panel(now: pd.Timestamp):
     grid = pd.date_range(min(d.index[0] for d in per.values()), last_day, freq="1D", tz="UTC")
     raw = {f: pd.DataFrame({c: d[f] for c, d in per.items()}).reindex(grid) for f in
            ("open", "high", "low", "close", "volume", "qvol", "trades", "tbq")}
-    present = raw["close"].notna()
+    present = raw["close"].notna() & (raw["trades"] > 0)       # a zero-trade candle is not a bar
     listed = present.cummax()
-    close = raw["close"].ffill().where(listed)
+    close = raw["close"].where(present).ffill().where(listed)
     fr = {"close": close, "valid": present & listed}
     for f in ("open", "high", "low"):
         fr[f] = raw[f].where(present, close)

@@ -2,9 +2,11 @@
 
 Look-ahead check (owner's standing order: before every backtest): the strategy is run on the full
 panel, then again, for each cut row, on altered copies in which every row AFTER the cut is
-  (a) deleted, (b) replaced by random data, (c) shocked up (prices x3, flows x20, side inputs x3),
-  (d) shocked down (prices /3, flows x0.05, side inputs sign-flipped).
-EVERY field of the panel is altered (prices, flows, funding, positioning, premium, spot, ranks).
+  (a) deleted, (b) replaced by random data (and random bars switched off / zero flows switched on),
+  (c) shocked up (prices x2..4, flows x5..30, side inputs x2..4), (d) shocked down (prices /2../4,
+  flows x0.02..0.2, side inputs sign-flipped). The shock factor is drawn PER COIN, so the order of
+  the coins changes too (a book that ranks coins would not notice one common factor: audit finding 4).
+EVERY field of the panel is altered (prices, flows, funding, positioning, premium, spot, ranks, valid).
 In every copy each weight up to and including the cut row must equal the full run. Any difference
 means the strategy read the future (or is not deterministic).
 """
@@ -42,9 +44,17 @@ def _alter(panel: Panel, c: int, mode: str, rng) -> Panel:
         sig = np.nanstd(past, axis=0)
         sig = np.where(np.isfinite(sig) & (sig > 0), sig, 0.01)
         path = np.exp(np.cumsum(rng.normal(0.0, 1.0, (tail, m)) * sig, axis=0))
+    kp = rng.uniform(2.0, 4.0, m)            # per-coin shock factors (prices / side inputs)
+    kf = rng.uniform(5.0, 30.0, m)           # per-coin shock factors (flows)
+    off = rng.random((tail, m)) < 0.04 if mode == "random" else None     # bars switched off in the future
     for name, x in panel.f.items():
         if name in KEEP:
-            out[name] = x
+            if mode == "random":
+                v = x.to_numpy(dtype=bool, copy=True)
+                v[c + 1:] &= ~off
+                out[name] = pd.DataFrame(v, index=x.index, columns=x.columns)
+            else:
+                out[name] = x
             continue
         a = x.to_numpy(dtype=float, copy=True)
         fut = a[c + 1:]
@@ -55,14 +65,17 @@ def _alter(panel: Panel, c: int, mode: str, rng) -> Panel:
                 fut = np.where(np.isfinite(fut), base * path * (1 + (0.002 * rng.random((tail, m)) if name == "high" else 0)), np.nan)
             elif name in FLOWS:
                 fut = fut * rng.uniform(0.2, 3.0, (tail, m))
+                zero = (fut == 0) & (rng.random((tail, m)) < 0.5)          # zero flows become non-zero ...
+                fut = np.where(zero, rng.uniform(1.0, 1000.0, (tail, m)), fut)
+                fut = np.where(off & np.isfinite(fut), 0.0, fut)           # ... and switched-off bars have none
             else:
                 sd = np.nanstd(a[max(0, c - 5000):c + 1], axis=0)
                 sd = np.where(np.isfinite(sd) & (sd > 0), sd, 1.0)
                 fut = fut * rng.uniform(0.5, 1.5, (tail, m)) + rng.normal(0.0, 1.0, (tail, m)) * sd
         elif mode == "up":
-            fut = fut * (3.0 if name in PRICES else 20.0 if name in FLOWS else 3.0)
+            fut = fut * (kp if name in PRICES else kf if name in FLOWS else kp)
         elif mode == "down":
-            fut = fut * (1 / 3.0 if name in PRICES else 0.05 if name in FLOWS else -3.0)
+            fut = fut * (1.0 / kp if name in PRICES else 1.0 / kf if name in FLOWS else -kp)
         a[c + 1:] = fut
         out[name] = pd.DataFrame(a, index=x.index, columns=x.columns)
     return Panel(out, panel.bar, ext=panel.ext)
@@ -182,7 +195,7 @@ def scorecard(weights, panel: Panel, rebalance=None, start=DEV_START, target_dd:
     return card
 
 
-def validate(path, panel: Panel, n_cuts: int = 3, write: bool = True) -> dict:
+def validate(path, panel: Panel, n_cuts: int = 6, write: bool = True) -> dict:
     """Everything run on a strategy file, on DEV data only. Writes <file>.scorecard.json."""
     path = Path(path)
     mod = load_strategy(path)

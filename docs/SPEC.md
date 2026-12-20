@@ -77,3 +77,21 @@ A book that misses any line is reported as FAILED and is not recommended.
   12 months is negative.
 - Re-check every quarter: if the last 2 years of the paper record add up to a loss, retire it
   (the video's alpha-decay rule).
+
+## Amendments (2026-12-21, after the research agents and the auditor reported, BEFORE the sealed year was opened)
+
+1. **Pass rule line 5 and a book with few coins.** Line 5 removes a book's 5 best coins. A book that trades
+   fewer than 10 coins would fail it whatever it earns (take away both coins of a 2-coin book and only the
+   fees are left). For such a book line 5 does not apply: it is judged on lines 1-4 and labelled
+   "concentrated". Nothing else in the pass rule changes.
+2. **Audit fixes applied before the freeze** (independent auditor, `research/audit/`, no bug in the money
+   rules, no look-ahead found): zero-trade candles of dead coins are no longer bars; a coin that has not
+   traded for 72 hours charges no funding; the archive's holes of 2022-02-26..28 and 2022-04-01..02 are
+   filled from the exchange's own history; the look-ahead test now shocks every coin by its own factor,
+   switches bars off and zero flows on, and runs 6 cuts (it catches the 3 planted leaks in `tests/leaks/`).
+   The dev numbers were re-run on the fixed data before the freeze; the frozen numbers are in
+   `docs/FREEZE.json`.
+3. **Extra read-outs added to the sealed-year run** (they do not enter the pass rule): the result with no
+   funding at all (the auditor's main worry: a third of the dev profit is funding income), one day late,
+   Bitcoin and Ether buy-and-hold over the same window, and any profit or loss that came from positions
+   frozen in dead coins (must be about zero).

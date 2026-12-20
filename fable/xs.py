@@ -157,3 +157,26 @@ def daily_to_bars(Wd: pd.DataFrame, index: pd.DatetimeIndex, bar="1h") -> pd.Dat
     w = Wd.copy()
     w.index = w.index + pd.Timedelta("1D") - bar
     return w.reindex(index, method="ffill").fillna(0.0)
+
+
+def frozen_pnl(res, valid: pd.DataFrame, bars: int = 24 * 7) -> dict:
+    """Positions stuck in a coin that has not traded for `bars` bars (delisted): how big they are and
+    whether they ever changed the account's value afterwards (they must not: a dead coin is carried at
+    its last traded price; a symbol that is relisted later would show up here as a jump)."""
+    v = valid.reindex(res.positions.index).to_numpy(dtype=bool)
+    stale = np.zeros(v.shape, dtype=np.int32)
+    run = np.zeros(v.shape[1], dtype=np.int32)
+    for i in range(len(v)):
+        run = np.where(v[i], 0, run + 1)
+        stale[i] = run
+    pos = res.positions.to_numpy()
+    px = res.close.to_numpy()
+    nav0 = res.nav.iloc[:-1].to_numpy()
+    frozen = (pos != 0) & (stale >= bars)
+    prev = np.vstack([res.open_px.to_numpy()[None, :], px[:-1]])
+    pnl = np.where(frozen, pos * (px - prev), 0.0) / nav0[:, None]
+    gross = np.where(frozen, np.abs(pos * px), 0.0).sum(axis=1) / nav0
+    coins = [res.positions.columns[j] for j in np.flatnonzero(frozen.any(axis=0))]
+    return {"coins": coins, "max_gross_share": float(gross.max()) if len(gross) else 0.0,
+            "end_gross_share": float(gross[-1]) if len(gross) else 0.0,
+            "pnl_net": float(np.nansum(pnl)), "pnl_abs": float(np.nansum(np.abs(pnl)))}

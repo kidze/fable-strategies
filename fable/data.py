@@ -26,8 +26,10 @@ def _finish(frames: dict[str, pd.DataFrame], bar, flows=("volume", "qvol", "trad
     """Raw wide frames (NaN = no bar) -> Panel with flat-filled gaps, valid flag, NaN before listing."""
     close_raw = frames["close"]
     present = close_raw.notna()
+    if "trades" in frames:              # a candle with zero trades (frozen after a delisting) is not a bar
+        present &= frames["trades"] > 0
     listed = present.cummax()
-    close = close_raw.ffill().where(listed)
+    close = close_raw.where(present).ffill().where(listed)
     out = {"close": close}
     for f in ("open", "high", "low"):
         out[f] = frames[f].where(present, close)
@@ -39,6 +41,22 @@ def _finish(frames: dict[str, pd.DataFrame], bar, flows=("volume", "qvol", "trad
         if f not in out:
             out[f] = x
     return Panel(out, bar)
+
+
+DEAD_AFTER = pd.Timedelta("72h")
+
+
+def no_funding_when_dead(fc: pd.DataFrame, valid: pd.DataFrame) -> pd.DataFrame:
+    """A contract that has not traded for 72 hours is not trading (delisted): it charges no funding.
+    (The archive keeps printing default 0.01% funding records for dead symbols: audit finding 6.)
+    Uses only the past: bars since the last traded bar."""
+    v = valid.reindex(index=fc.index, columns=fc.columns).fillna(False).to_numpy(dtype=bool)
+    n = len(v)
+    pos = np.arange(n, dtype=np.int32)[:, None]
+    last = np.maximum.accumulate(np.where(v, pos, np.int32(-1)), axis=0)
+    limit = int(DEAD_AFTER / (fc.index[1] - fc.index[0])) if n > 1 else 1
+    dead = (last < 0) | ((pos - last) > limit)
+    return fc.where(~dead, 0.0)
 
 
 def liq_rank_at_close(qvol: pd.DataFrame, valid: pd.DataFrame, per_day: int = 1, win_days: int = 30,
@@ -85,6 +103,7 @@ def load_d1(dev: bool = True) -> Panel:
             pos = p.index.get_indexer(pd.DatetimeIndex(known_open))
             ok = pos >= 0
             np.add.at(sig[:, j], pos[ok], f["last_funding_rate"].to_numpy()[ok])
+        fc = no_funding_when_dead(fc, p.valid)
         p = p.with_fields(fund_charge=fc, fund_1d=pd.DataFrame(sig, index=p.index, columns=p.coins).where(p.listed))
     return p
 
@@ -147,7 +166,7 @@ def load_m5(coins, dev: bool = True, fields=("open", "high", "low", "close", "vo
         src = {v: k for k, v in ren.items()}.get(f, f)
         frames[f] = pd.DataFrame({c: d[src].reindex(grid) for c, d in per.items()}).astype("float64")
     p = _finish(frames, "5min")
-    fc = load_fund_charge(coins, grid, pd.Timedelta("5min"), dev=dev)
+    fc = no_funding_when_dead(load_fund_charge(coins, grid, pd.Timedelta("5min"), dev=dev), p.valid)
     return p.with_fields(fund_charge=fc)
 
 

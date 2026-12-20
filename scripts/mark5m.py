@@ -19,7 +19,7 @@ import pandas as pd  # noqa: E402
 
 from fable.checks import load_strategy  # noqa: E402
 from fable.config import DEV_START, FREEZE_FILE, H, STORE  # noqa: E402
-from fable.data import load_d1x, load_fund_charge  # noqa: E402
+from fable.data import load_d1x, load_fund_charge, no_funding_when_dead  # noqa: E402
 from fable.engine import align_weights, backtest  # noqa: E402
 from fable.panel import Panel  # noqa: E402
 from fable.xs import daily_to_bars  # noqa: E402
@@ -32,15 +32,16 @@ def panel_5m(coins, t0, t1, dev):
     lo, hi = int(t0.timestamp() * 1000), int(t1.timestamp() * 1000)
     cl = {}
     for c in coins:
-        df = pd.read_parquet(STORE / "kl5m" / f"{c.upper()}USDT.parquet", columns=["open_time", "close"],
+        df = pd.read_parquet(STORE / "kl5m" / f"{c.upper()}USDT.parquet", columns=["open_time", "close", "count"],
                              filters=[("open_time", ">=", lo), ("open_time", "<", hi)])
+        df = df[df["count"] > 0]                               # zero-trade candles are not bars
         s = pd.Series(df["close"].to_numpy(), index=pd.to_datetime(df["open_time"], unit="ms", utc=True))
         cl[c] = s[~s.index.duplicated()].reindex(grid)
     raw = pd.DataFrame(cl)
     present = raw.notna()
     # a coin listed before the window but with no bar yet in it is carried at its first price backwards = not tradable
     close = raw.ffill()
-    fc = load_fund_charge(coins, grid, BAR, dev=dev)
+    fc = no_funding_when_dead(load_fund_charge(coins, grid, BAR, dev=dev), present)
     return Panel({"close": close, "valid": present, "fund_charge": fc}, "5min")
 
 

@@ -8,7 +8,7 @@
 Every field is wide: rows = hour open time (UTC), columns = coins. A value at row t is what was
 known at the close of that hour (t + 1h):
   open high low close volume qvol trades tbq   hourly candle from the 5-minute bars (tbq = taker BUY quote volume)
-  nvalid valid                                 5-minute bars present in the hour / any present
+  nvalid valid                                 5-minute bars WITH TRADES in the hour / any (zero-trade candles are not bars)
   rv rvp                                       realized variance of the hour from 5m closes; its up-move part
   fund_charge                                  ENGINE ONLY: sum of funding rates settled inside the hour or at its close
   fund_cum fund_last fund_ph                   SIGNALS: cumulative settled funding known at the close (difference it
@@ -30,7 +30,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from fable.config import DEV, FUNDING_LAG, H, METRICS_LAG, META, SEALED, STORE, sym_to_coin  # noqa: E402
-from fable.data import liq_rank_at_close  # noqa: E402
+from fable.data import liq_rank_at_close, no_funding_when_dead  # noqa: E402
 from fable.panel import asof_known  # noqa: E402
 
 HOUR = pd.Timedelta("1h")
@@ -48,6 +48,7 @@ def one(sym: str):
     lr = np.log(df["close"]).diff()
     lr.iloc[0] = np.log(df["close"].iloc[0] / df["open"].iloc[0])
     # a return across a gap of missing 5m bars belongs to the bar where trading resumed
+    df["_live"] = (df["count"] > 0).astype("float64")       # a 5m candle counts only if something traded in it
     df["_r2"] = lr * lr
     df["_r2p"] = np.where(lr > 0, lr * lr, 0.0)
     g = df.resample("1h", label="left", closed="left")
@@ -55,7 +56,7 @@ def one(sym: str):
         "open": g["open"].first(), "high": g["high"].max(), "low": g["low"].min(), "close": g["close"].last(),
         "volume": g["volume"].sum(min_count=1), "qvol": g["quote_volume"].sum(min_count=1),
         "trades": g["count"].sum(min_count=1), "tbq": g["taker_buy_quote_volume"].sum(min_count=1),
-        "nvalid": g["close"].count().astype("float64"), "rv": g["_r2"].sum(min_count=1), "rvp": g["_r2p"].sum(min_count=1),
+        "nvalid": g["_live"].sum().astype("float64"), "rv": g["_r2"].sum(min_count=1), "rvp": g["_r2p"].sum(min_count=1),
     })
     # drop a last hour that is not complete (its close lies beyond the data)
     last_close_5m = idx[-1] + pd.Timedelta("5min")
@@ -152,18 +153,19 @@ def main():
                                 for s, d in res}).reindex(grid)[coins]
     del res
     close_raw = wide["close"]
-    present = close_raw.notna()
+    # tradable hour = at least one 5m candle with trades. After a delisting the exchange keeps printing
+    # frozen zero-trade candles: those are NOT bars (audit finding 1), the price is simply carried flat.
+    present = close_raw.notna() & (wide["nvalid"] > 0)
     listed = present.cummax()
-    close = close_raw.ffill().where(listed)
+    close = close_raw.where(present).ffill().where(listed)
     for f in ("open", "high", "low"):
         wide[f] = wide[f].where(present, close)
     wide["close"] = close
     for f in ("volume", "qvol", "trades", "tbq", "nvalid", "rv", "rvp"):
         wide[f] = wide[f].where(present, 0.0).where(listed)
-    for f in ("fund_charge",):
-        if f in wide:
-            wide[f] = wide[f].fillna(0.0)
     wide["valid"] = present & listed
+    # a contract that has not traded for 72 hours charges no funding (dead symbols keep default records)
+    wide["fund_charge"] = no_funding_when_dead(wide["fund_charge"].fillna(0.0), wide["valid"])
     wide["liq_rank"] = liq_rank_at_close(wide["qvol"], wide["valid"], per_day=24)
     T = grid[-1] + HOUR
     write(wide, "h1")

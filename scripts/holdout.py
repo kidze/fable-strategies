@@ -26,7 +26,7 @@ from fable.checks import load_strategy  # noqa: E402
 from fable.config import DEV_START, FREEZE_FILE, H, REPO  # noqa: E402
 from fable.data import load_d1x, load_h1  # noqa: E402
 from fable.engine import align_weights, backtest  # noqa: E402
-from fable.xs import attribution, daily_to_bars, trimmed_cagr  # noqa: E402
+from fable.xs import attribution, daily_to_bars, frozen_pnl, trimmed_cagr  # noqa: E402
 
 OUT = REPO / "results" / "holdout"
 KEYS = ("cagr", "total_return", "max_dd", "calmar", "sharpe", "n_trades", "trades_per_week", "turnover_per_year",
@@ -53,6 +53,28 @@ def summarize(res, with_attr=True) -> dict:
     return out
 
 
+def verdict(r: dict, rule: dict) -> dict:
+    """The pass rule of docs/SPEC.md on the sealed year (each line True/False, then all)."""
+    h = r["holdout"]
+    lines = {"1 return > 0": h["total_return"] > rule["return_gt"],
+             "2 Sharpe >= 0.5": h["sharpe"] >= rule["sharpe_ge"],
+             "3 worst fall >= -25%": h["max_dd"] >= rule["max_dd_ge"],
+             "4 return > 0 at 2x fees": r["holdout_2x_fees"]["total_return"] > rule["return_2x_fees_gt"],
+             "5 return > 0 without 5 best coins": h["cagr_without_5_best"] > rule["return_without_5_best_coins_gt"]}
+    lines = {k: bool(v) for k, v in lines.items()}
+    few = r["full"]["n_coins"] < rule.get("line5_needs_coins", 10)      # SPEC amendment 1: a book with few coins
+    if few:
+        lines["5 return > 0 without 5 best coins"] = None                # does not apply
+    return {"lines": lines, "concentrated": bool(few), "PASS": bool(all(v for v in lines.values() if v is not None))}
+
+
+def extras(w, ph, reb) -> dict:
+    return {"holdout_2x_fees": summarize(backtest(w, ph, start=H, rebalance=reb, fee=0.002), with_attr=False),
+            "holdout_no_funding": summarize(backtest(w, ph, start=H, rebalance=reb, funding=False), with_attr=False),
+            "holdout_one_day_late": summarize(backtest(w.shift(24).fillna(0.0), ph, start=H, rebalance=reb), with_attr=False),
+            "frozen_positions_full": frozen_pnl(backtest(w, ph, start=DEV_START, rebalance=reb), ph.valid)}
+
+
 def main():
     if not FREEZE_FILE.exists():
         raise SystemExit("docs/FREEZE.json does not exist: freeze and push first")
@@ -65,7 +87,8 @@ def main():
     pday_dev = load_d1x(dev=True)
     T = ph.index[-1] + pd.Timedelta("1h")
     print(f"H = {H}   T = {T}   holdout = {(T - H).days} days", flush=True)
-    weights, results = {}, {}
+    weights, results, navs, coins = {}, {}, {}, {}
+    rule = fz["pass_rule"]
     for c in fz["candidates"]:
         path = REPO / c["file"]
         if sha(path) != c["sha256"]:
@@ -80,27 +103,46 @@ def main():
         else:
             w = align_weights(mod.make_weights(load_h1(dev=False)), ph)
             same = None
+        weights[c["name"]] = w                       # size 1: the fund's parts carry their own sizes
         w = w * float(c.get("scale", 1.0))
-        weights[c["name"]] = w
         reb = getattr(mod, "REBALANCE", None)
         r = {"file": c["file"], "scale": c.get("scale", 1.0), "weights_equal_on_dev_rows": same}
         for seg, (s, e) in {"dev": (DEV_START, H), "holdout": (H, None), "full": (DEV_START, None)}.items():
-            r[seg] = summarize(backtest(w, ph, start=s, end=e, rebalance=reb))
-        r["holdout_2x_fees"] = summarize(backtest(w, ph, start=H, rebalance=reb, fee=0.002), with_attr=False)
-        r["holdout_one_day_late"] = summarize(backtest(w.shift(24).fillna(0.0), ph, start=H, rebalance=reb), with_attr=False)
+            res = backtest(w, ph, start=s, end=e, rebalance=reb)
+            r[seg] = summarize(res)
+            navs[f"{c['name']}|{seg}"] = res.nav.resample("1D").last()
+            if seg == "holdout":
+                coins[c["name"]] = attribution(res)["by_coin"]          # each coin's P&L in the sealed year (NAV fractions)
+        r.update(extras(w, ph, reb))
+        r["verdict"] = verdict(r, rule)
         results[c["name"]] = r
         hh = r["holdout"]
         print(f"{c['name']:28s} dev CAGR {r['dev']['cagr']:+.1%} DD {r['dev']['max_dd']:.1%} | HOLDOUT return {hh['total_return']:+.1%} "
-              f"DD {hh['max_dd']:.1%} Sharpe {hh['sharpe']:.2f} | weights equal on dev rows: {same}", flush=True)
+              f"DD {hh['max_dd']:.1%} Sharpe {hh['sharpe']:.2f} | {'PASS' if r['verdict']['PASS'] else 'FAILED'} "
+              f"| weights equal on dev rows: {same}", flush=True)
     for b in fz.get("blends", []):
         w = sum(weights[n] * float(x) for n, x in b["parts"].items())
         r = {"parts": b["parts"]}
+        reb = b.get("rebalance", "1D")
         for seg, (s, e) in {"dev": (DEV_START, H), "holdout": (H, None), "full": (DEV_START, None)}.items():
-            r[seg] = summarize(backtest(w, ph, start=s, end=e, rebalance=b.get("rebalance", "1D")))
+            res = backtest(w, ph, start=s, end=e, rebalance=reb)
+            r[seg] = summarize(res)
+            navs[f"{b['name']}|{seg}"] = res.nav.resample("1D").last()
+        r.update(extras(w, ph, reb))
+        r["verdict"] = verdict(r, rule)
         results[b["name"]] = r
         hh = r["holdout"]
         print(f"{b['name']:28s} dev CAGR {r['dev']['cagr']:+.1%} DD {r['dev']['max_dd']:.1%} | HOLDOUT return {hh['total_return']:+.1%} "
-              f"DD {hh['max_dd']:.1%} Sharpe {hh['sharpe']:.2f}", flush=True)
+              f"DD {hh['max_dd']:.1%} Sharpe {hh['sharpe']:.2f} | {'PASS' if r['verdict']['PASS'] else 'FAILED'}", flush=True)
+    # market yardsticks for the same window (not strategies: context only)
+    c = ph.close
+    for name in ("btc", "eth"):
+        navs[f"{name}|buy-and-hold"] = (c[name].loc[H:] / c[name].loc[H:].iloc[0] * 100_000.0).resample("1D").last()
+    pd.DataFrame(navs).to_parquet(OUT / "nav_daily.parquet")
+    pd.DataFrame(coins).to_parquet(OUT / "by_coin_holdout.parquet")
+    print("\nPASS RULE (docs/SPEC.md), sealed year")
+    for n, r in results.items():
+        print(f"  {n:28s} {'PASS  ' if r['verdict']['PASS'] else 'FAILED'} " + "  ".join(f"[{'-' if v is None else 'x' if v else ' '}] {k}" for k, v in r["verdict"]["lines"].items()))
     (OUT / "holdout.json").write_text(json.dumps({"H": str(H), "T": str(T), "freeze": fz, "results": results}, indent=1, default=str),
                                       encoding="utf-8")
     print("written", OUT / "holdout.json")

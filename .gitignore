@@ -13,3 +13,6 @@ __pycache__/
 *.log
 key.txt
 .env
+results/**/*.pkl
+results/**/*.feather
+research/**/*.parquet

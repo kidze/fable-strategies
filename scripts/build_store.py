@@ -26,16 +26,21 @@ def _tail(kind: str, sym: str) -> pd.DataFrame | None:
     return pd.read_parquet(p) if p.exists() else None
 
 
+def _patch(kind: str, sym: str) -> pd.DataFrame | None:
+    p = DATA / "patch" / kind / f"{sym}.parquet"
+    return pd.read_parquet(p) if p.exists() else None
+
+
 def build(args):
     kind, sym = args
     out = STORE / kind / f"{sym}.parquet"
     out.parent.mkdir(parents=True, exist_ok=True)
     if kind == "kl5m":
         df = A.read_klines(sym, "5m")
-        t = _tail("kl5m", sym)
-        if t is not None and len(t):
-            df = pd.concat([df, t[df.columns]], ignore_index=True)
-            df = df.sort_values("open_time").drop_duplicates("open_time", keep="first").reset_index(drop=True)
+        extra = [x for x in (_tail("kl5m", sym), _patch("kl5m", sym)) if x is not None and len(x)]
+        if extra:      # live-API tail + candles that fill holes of the archive (scripts/dl_patch.py); the archive wins
+            df = pd.concat([df] + [x[df.columns] for x in extra], ignore_index=True)
+            df = df.sort_values("open_time", kind="stable").drop_duplicates("open_time", keep="first").reset_index(drop=True)
         if df.empty:
             return kind, sym, 0, None
         df["open_time"] = df["open_time"].astype("int64")
