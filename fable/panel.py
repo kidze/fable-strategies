@@ -28,7 +28,7 @@ class Panel:
     def __init__(self, frames: dict[str, pd.DataFrame], bar, ext: pd.DataFrame | None = None):
         self.f = dict(frames)
         self.bar = pd.Timedelta(bar)
-        for k in ("open", "high", "low", "close", "volume", "valid"):
+        for k in ("close", "valid"):          # the engine needs only these two; the rest is optional
             if k not in self.f:
                 raise KeyError(f"panel needs field {k}")
         self.ext = ext if ext is not None else pd.DataFrame(index=self.f["close"].index)

@@ -2,6 +2,8 @@
 
   data/sealed/h1/<field>.parquet   full history (readable by research code only after the freeze)
   data/dev/h1/<field>.parquet      bars that OPEN before H
+  data/sealed/d1x, data/dev/d1x    the same fields per UTC day (candle fields aggregated, flows summed,
+                                   snapshots = last value of the day, prem_avg = mean of the day)
 
 Every field is wide: rows = hour open time (UTC), columns = coins. A value at row t is what was
 known at the close of that hour (t + 1h):
@@ -16,7 +18,9 @@ known at the close of that hour (t + 1h):
   sp_close sp_qvol sp_tbq sp_trades            Binance spot candle of the same hour (price scaled like the perp)
   liq_rank                                     liquidity rank from the 30 COMPLETED days before (1 = most traded)
 """
+import os
 import sys
+import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -101,7 +105,35 @@ def one(sym: str):
         out["sp_qvol"] = s["quote_volume"].reindex(grid)
         out["sp_tbq"] = s["taker_buy_quote_volume"].reindex(grid)
         out["sp_trades"] = s["count"].reindex(grid)
+    for c in out.columns:
+        if c not in F64:
+            out[c] = out[c].astype("float32")
     return sym, out
+
+
+SUMS = {"volume", "qvol", "trades", "tbq", "nvalid", "rv", "rvp", "fund_charge", "sp_qvol", "sp_tbq", "sp_trades"}
+
+
+def write(frames: dict, name: str):
+    """Full history under data/sealed, bars that open before H under data/dev. Each file is written
+    next to its target and swapped in, so a reader never sees half a file."""
+    for where, cut in ((SEALED / name, None), (DEV / name, H)):
+        where.mkdir(parents=True, exist_ok=True)
+        for f, x in frames.items():
+            y = x if cut is None else x.loc[x.index < cut]
+            if f == "valid":
+                y = y.astype(bool)
+            elif f not in F64:
+                y = y.astype("float32")
+            tmp = where / f"{f}.parquet.tmp"
+            y.to_parquet(tmp)
+            for _ in range(60):
+                try:
+                    os.replace(tmp, where / f"{f}.parquet")
+                    break
+                except PermissionError:
+                    time.sleep(1.0)
+        print(f"wrote {where} ({len(frames)} fields, rows to {'T' if cut is None else cut})", flush=True)
 
 
 def main():
@@ -116,7 +148,7 @@ def main():
     fields = sorted({c for _, d in res for c in d.columns})
     wide = {}
     for f in fields:
-        wide[f] = pd.DataFrame({sym_to_coin(s): (d[f] if f in d.columns else pd.Series(dtype="float64"))
+        wide[f] = pd.DataFrame({sym_to_coin(s): (d.pop(f) if f in d.columns else pd.Series(dtype="float32"))
                                 for s, d in res}).reindex(grid)[coins]
     del res
     close_raw = wide["close"]
@@ -134,16 +166,30 @@ def main():
     wide["valid"] = present & listed
     wide["liq_rank"] = liq_rank_at_close(wide["qvol"], wide["valid"], per_day=24)
     T = grid[-1] + HOUR
-    for where, cut in ((SEALED / "h1", None), (DEV / "h1", H)):
-        where.mkdir(parents=True, exist_ok=True)
-        for f, x in wide.items():
-            y = x if cut is None else x.loc[x.index < cut]
-            if f == "valid":
-                y = y.astype(bool)
-            elif f not in F64:
-                y = y.astype("float32")
-            y.to_parquet(where / f"{f}.parquet")
-        print(f"wrote {where} ({len(wide)} fields, rows to {'T' if cut is None else cut})", flush=True)
+    write(wide, "h1")
+    # ---- the same fields per UTC day (only complete days)
+    day = {}
+    for f, x in wide.items():
+        if f in ("valid", "liq_rank"):
+            continue
+        g = x.resample("1D")
+        if f == "open":
+            y = g.first()
+        elif f == "high":
+            y = g.max()
+        elif f == "low":
+            y = g.min()
+        elif f in SUMS:
+            y = g.sum(min_count=1)
+        elif f == "prem_avg":
+            y = g.mean()
+        else:
+            y = g.last()
+        day[f] = y.loc[y.index + pd.Timedelta("1D") <= T]
+    dv = wide["valid"].resample("1D").max().astype(bool)
+    day["valid"] = dv.loc[dv.index + pd.Timedelta("1D") <= T]
+    day["liq_rank"] = liq_rank_at_close(day["qvol"].astype("float64"), day["valid"])
+    write(day, "d1x")
     print("hourly grid", grid[0], "->", grid[-1], "| coins", len(coins), "| fields", sorted(wide))
     print("last complete hour closes at", T)
 

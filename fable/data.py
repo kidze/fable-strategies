@@ -89,18 +89,42 @@ def load_d1(dev: bool = True) -> Panel:
     return p
 
 
-def load_h1(dev: bool = True, fields=None) -> Panel:
-    """Hourly panel of every crypto perp built from the 5-minute store (scripts/build_panels.py)."""
+def load_h1(dev: bool = True, fields=None, coins=None, start=None) -> Panel:
+    """Hourly panel built from the 5-minute store (scripts/build_panels.py). It is big (677 coins x 52k
+    hours): pass `fields` (close and valid always come along), and `coins` / `start` to load less."""
     if not dev:
         _require_unsealed()
     d = (DEV if dev else SEALED) / "h1"
     names = sorted(p.stem for p in d.glob("*.parquet"))
     if fields is not None:
-        need = {"open", "high", "low", "close", "volume", "valid"} | set(fields)
+        need = {"close", "valid"} | set(fields)
+        names = [n for n in names if n in need]
+    cols = list(coins) if coins is not None else None
+    frames = {}
+    for n in names:
+        x = pd.read_parquet(d / f"{n}.parquet", columns=cols)
+        if start is not None:
+            x = x.loc[x.index >= pd.Timestamp(start, tz="UTC")]
+        frames[n] = x
+    frames["valid"] = frames["valid"].astype(bool)
+    return Panel(frames, "1h")
+
+
+def load_d1x(dev: bool = True, fields=None) -> Panel:
+    """Daily panel with EVERY field of the hourly panel (candles, flows, funding, positioning, premium,
+    spot, liq_rank), one row per UTC day, value known at the day's close (00:00 UTC of the next day)."""
+    if not dev:
+        _require_unsealed()
+    d = (DEV if dev else SEALED) / "d1x"
+    names = sorted(p.stem for p in d.glob("*.parquet"))
+    if fields is not None:
+        need = {"open", "high", "low", "close", "volume", "valid", "fund_charge", "liq_rank"} | set(fields)
         names = [n for n in names if n in need]
     frames = {n: pd.read_parquet(d / f"{n}.parquet") for n in names}
     frames["valid"] = frames["valid"].astype(bool)
-    return Panel(frames, "1h")
+    for n in ("open", "high", "low", "close", "fund_charge"):
+        frames[n] = frames[n].astype("float64")
+    return Panel(frames, "1D")
 
 
 def load_m5(coins, dev: bool = True, fields=("open", "high", "low", "close", "volume", "qvol", "tbq", "trades")) -> Panel:
