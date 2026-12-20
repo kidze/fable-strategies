@@ -47,6 +47,11 @@ row t is what was known at the CLOSE of bar t** (daily bar t closes at 00:00 UTC
 | sp_close sp_qvol sp_tbq sp_trades | Binance SPOT candle of the same bar (about half the coins have one) |
 | liq_rank | liquidity rank from the 30 COMPLETED days before (1 = most traded), point in time |
 
+Coverage: candles, flows, funding and premium exist for the whole dev window. Positioning (`oi`, the three
+long/short ratios, `taker_lsr`) covers only ~10% of the top-100 coins in 2021 and ~all of them from 2022
+on, so positioning ideas can be scored from 2022 only (say so in your report). Spot fields exist for
+about half the coins (most of the liquid ones).
+
 `p.close`, `p.f["close"]`, `p.coins`, `p.index`, `p.listed`, `p.subset(coins)`, `p.window(start, end)`.
 `load_m5(["btc", "eth"], dev=True)` gives 5-minute candles (+ `fund_charge`) for a few coins.
 BTC, ETH, SOL, BNB, XRP, DOGE have full history; most coins list later and many die (the universe is
@@ -97,6 +102,9 @@ card = validate("strategies/<file>.py", p)   # determinism, look-ahead test (fut
 The look-ahead test must pass. Typical leaks: `shift(-1)`, centered rolling windows, full-sample
 normalisation (z-scores, quantiles, ranks over time using the whole history), using `fund_charge` as a
 signal, a universe chosen with today's knowledge (hard-coded coin lists of survivors).
+
+A daily strategy can be re-scored with hourly marks (deeper, truer drawdowns) with
+`fable.xs.daily_to_bars(daily_weights, hourly_panel.index)` + `backtest(..., hourly_panel, rebalance="1D")`.
 
 For long-short books across many coins use `fable.xs` (`universe`, `xrank`, `combo`, `slots`, `tranche`,
 `score_book`, `table`): `score_book` adds the luck checks: `cagr_x5` (CAGR without the 5 best coins), `top1`,
