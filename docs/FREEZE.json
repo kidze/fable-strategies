@@ -1,0 +1,139 @@
+{
+ "frozen_at": "2026-12-20 23:16:09.691850+00:00",
+ "H": "2025-12-20 00:00:00+00:00",
+ "dev_start": "2021-01-01 00:00:00+00:00",
+ "rules": "docs/SPEC.md",
+ "pass_rule": {
+  "return_gt": 0.0,
+  "sharpe_ge": 0.5,
+  "max_dd_ge": -0.25,
+  "return_2x_fees_gt": 0.0,
+  "return_without_5_best_coins_gt": 0.0,
+  "line5_needs_coins": 10
+ },
+ "candidates": [
+  {
+   "name": "flow-carry-ls-v1",
+   "file": "strategies/lead_flow_v1.py",
+   "sha256": "d14871211fb07c5d6d79e78afa569425488bf9778cbad2ff6c34b8821df27df9",
+   "scale": 1.0,
+   "role": "PRIMARY",
+   "rebalance": "1D",
+   "lookahead": "pass (6 cuts x cut/random/up/down)",
+   "dev_hourly_marks": {
+    "cagr": 0.3317393531232735,
+    "max_dd": -0.1689080462986271,
+    "calmar": 1.9640233866465007,
+    "sharpe": 2.0783165403022554,
+    "per_year": {
+     "2021": 0.6216625619229732,
+     "2022": 0.15993391286934622,
+     "2023": 0.13749483460753287,
+     "2024": 0.13831516882377604,
+     "2025": 0.7034038252272805
+    },
+    "max_gross_seen": 1.290305258351715,
+    "scale_for_20pct_fall": 1.204,
+    "daily_vol": 0.007994917445890476
+   }
+  },
+  {
+   "name": "btcflow-ramp",
+   "file": "strategies/timing_btcflow_ramp.py",
+   "sha256": "1ee10708ae8df2d8dd56edb277fab5d3bdac96c45c225fe4adaef1ffd21c1367",
+   "scale": 0.748,
+   "role": "sleeve",
+   "rebalance": "1D",
+   "lookahead": "pass (6 cuts x cut/random/up/down)",
+   "dev_hourly_marks": {
+    "cagr": 0.40339823656767915,
+    "max_dd": -0.2634194618224176,
+    "calmar": 1.5313911651661762,
+    "sharpe": 1.3226928268955536,
+    "per_year": {
+     "2021": 0.4402369875448524,
+     "2022": 0.19042814492365245,
+     "2023": 0.5323225758005989,
+     "2024": 0.325160771636845,
+     "2025": 0.5460105814241589
+    },
+    "max_gross_seen": 1.0021674284735902,
+    "scale_for_20pct_fall": 0.748,
+    "daily_vol": 0.014646825563683654
+   }
+  },
+  {
+   "name": "trend-ens-flat",
+   "file": "strategies/trend_ens_flat.py",
+   "sha256": "c1d47731ff2f7cd39a7e3df4a102caf20266fac11768c97db84610440da3f7e6",
+   "scale": 1.788,
+   "role": "sleeve",
+   "rebalance": "1D",
+   "lookahead": "pass (6 cuts x cut/random/up/down)",
+   "dev_hourly_marks": {
+    "cagr": 0.11378625855217206,
+    "max_dd": -0.1160406099091481,
+    "calmar": 0.9805727377791185,
+    "sharpe": 1.0785471266550948,
+    "per_year": {
+     "2021": 0.3373355557533977,
+     "2022": -0.034249851767258144,
+     "2023": 0.2330942627986654,
+     "2024": 0.1086282668669738,
+     "2025": -0.03272000598692426
+    },
+    "max_gross_seen": 0.5468741112043632,
+    "scale_for_20pct_fall": 1.788,
+    "daily_vol": 0.005380580148654489
+   }
+  }
+ ],
+ "blends": [
+  {
+   "name": "FUND",
+   "parts": {
+    "flow-carry-ls-v1": 1.103,
+    "btcflow-ramp": 0.6021,
+    "trend-ens-flat": 1.6389
+   },
+   "rebalance": "1D",
+   "dev_hourly_marks": {
+    "cagr": 1.0137432420507495,
+    "max_dd": -0.19999587368857608,
+    "calmar": 5.068820787919362,
+    "sharpe": 2.4688902429921153,
+    "per_year": {
+     "2021": 2.450486366569417,
+     "2022": 0.25666036753947497,
+     "2023": 1.071562779017171,
+     "2024": 0.6190293410016454,
+     "2025": 1.2241984475534307
+    }
+   }
+  }
+ ],
+ "dev_correlation": {
+  "flow-carry-ls-v1": {
+   "flow-carry-ls-v1": 1.0,
+   "btcflow-ramp": -0.057710804902604246,
+   "trend-ens-flat": -0.13360823600261307
+  },
+  "btcflow-ramp": {
+   "flow-carry-ls-v1": -0.057710804902604246,
+   "btcflow-ramp": 1.0,
+   "trend-ens-flat": 0.29851516999349553
+  },
+  "trend-ens-flat": {
+   "flow-carry-ls-v1": -0.13360823600261307,
+   "btcflow-ramp": 0.29851516999349553,
+   "trend-ens-flat": 1.0
+  }
+ },
+ "not_registered": {
+  "strategies/spot_flow_plus100.py, spot_flow_plus50.py": "the lead plus spot order flow: +3 to +7 points a year over the lead on dev, not significant (paired t 1.0 and 1.7), daily correlation with the lead 0.93, turns negative in 2025. A variant, not a new edge.",
+  "strategies/pos_flow_crowd.py, pos_crowd_fade.py": "positioning (open interest, long/short ratios): open interest has no signal; fading the crowd adds +0.06 Sharpe to the lead (t about 1) and alone depends on one coin (MYX).",
+  "strategies/ml_ridge.py": "walk-forward machine learning on 73 features (42 variants): best book CAGR 13%, Sharpe 0.8, under half the lead on the same window; a model on the lead's own three terms lands on about equal weights.",
+  "strategies/intra_prefund.py": "fading extreme funding 2 hours before a settlement: dev CAGR 31% but loses money filled one bar late (-6.6% a year), the exit must land within about a minute of the settlement. Needs a 5-minute fill study first.",
+  "strategies/trend_donchian.py, trend_bear_short.py, timing_btcflow_gate.py, timing_btcflow_top10.py": "siblings of the two registered sleeves with a lower dev Calmar or a weaker one-bar-late result."
+ }
+}

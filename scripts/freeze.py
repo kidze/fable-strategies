@@ -25,6 +25,18 @@ from fable.engine import align_weights, backtest  # noqa: E402
 from fable.xs import daily_to_bars  # noqa: E402
 
 TARGET_DD, MAX_GROSS, CORR_MAX = 0.20, 2.0, 0.6
+NOT_REGISTERED = {   # researched on dev data and left out of the sealed-year test, with the reason
+    "strategies/spot_flow_plus100.py, spot_flow_plus50.py": "the lead plus spot order flow: +3 to +7 points a year over the lead on dev, "
+        "not significant (paired t 1.0 and 1.7), daily correlation with the lead 0.93, turns negative in 2025. A variant, not a new edge.",
+    "strategies/pos_flow_crowd.py, pos_crowd_fade.py": "positioning (open interest, long/short ratios): open interest has no signal; fading "
+        "the crowd adds +0.06 Sharpe to the lead (t about 1) and alone depends on one coin (MYX).",
+    "strategies/ml_ridge.py": "walk-forward machine learning on 73 features (42 variants): best book CAGR 13%, Sharpe 0.8, under half the "
+        "lead on the same window; a model on the lead's own three terms lands on about equal weights.",
+    "strategies/intra_prefund.py": "fading extreme funding 2 hours before a settlement: dev CAGR 31% but loses money filled one bar late "
+        "(-6.6% a year), the exit must land within about a minute of the settlement. Needs a 5-minute fill study first.",
+    "strategies/trend_donchian.py, trend_bear_short.py, timing_btcflow_gate.py, timing_btcflow_top10.py": "siblings of the two registered "
+        "sleeves with a lower dev Calmar or a weaker one-bar-late result.",
+}
 
 
 def dd_of(w, ph, scale, reb):
@@ -101,7 +113,8 @@ def main():
           "candidates": cands, "blends": [{"name": "FUND", "parts": parts, "rebalance": "1D",
                                            "dev_hourly_marks": {"cagr": mf["cagr"], "max_dd": mf["max_dd"], "calmar": mf["calmar"],
                                                                 "sharpe": mf["sharpe"], "per_year": mf["per_year"]}}],
-          "dev_correlation": {a: {b: float(corr.loc[a, b]) for b in names} for a in names}}
+          "dev_correlation": {a: {b: float(corr.loc[a, b]) for b in names} for a in names},
+          "not_registered": NOT_REGISTERED}
     FREEZE_FILE.write_text(json.dumps(fz, indent=1, default=str), encoding="utf-8")
     print("\nwritten", FREEZE_FILE)
 
