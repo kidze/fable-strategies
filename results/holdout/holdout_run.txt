@@ -1,0 +1,12 @@
+H = 2025-12-20 00:00:00+00:00   T = 2026-12-20 21:00:00+00:00   holdout = 365 days
+flow-carry-ls-v1             dev CAGR +33.2% DD -16.9% | HOLDOUT return +24.0% DD -15.4% Sharpe 1.05 | FAILED | weights equal on dev rows: True
+btcflow-ramp                 dev CAGR +29.8% DD -20.0% | HOLDOUT return -3.8% DD -18.4% Sharpe -0.11 | FAILED | weights equal on dev rows: True
+trend-ens-flat               dev CAGR +20.3% DD -20.0% | HOLDOUT return +9.0% DD -8.6% Sharpe 0.67 | PASS | weights equal on dev rows: True
+FUND                         dev CAGR +101.4% DD -20.0% | HOLDOUT return +34.2% DD -14.5% Sharpe 1.11 | FAILED
+
+PASS RULE (docs/SPEC.md), sealed year
+  flow-carry-ls-v1             FAILED [x] 1 return > 0  [x] 2 Sharpe >= 0.5  [x] 3 worst fall >= -25%  [x] 4 return > 0 at 2x fees  [ ] 5 return > 0 without 5 best coins
+  btcflow-ramp                 FAILED [ ] 1 return > 0  [ ] 2 Sharpe >= 0.5  [x] 3 worst fall >= -25%  [ ] 4 return > 0 at 2x fees  [-] 5 return > 0 without 5 best coins
+  trend-ens-flat               PASS   [x] 1 return > 0  [x] 2 Sharpe >= 0.5  [x] 3 worst fall >= -25%  [x] 4 return > 0 at 2x fees  [x] 5 return > 0 without 5 best coins
+  FUND                         FAILED [x] 1 return > 0  [x] 2 Sharpe >= 0.5  [x] 3 worst fall >= -25%  [x] 4 return > 0 at 2x fees  [ ] 5 return > 0 without 5 best coins
+written C:\fable-strategies\results\holdout\holdout.json
