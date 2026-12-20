@@ -1,0 +1,110 @@
+"""The ONE read of the sealed last 12 months.
+
+Runs only when docs/FREEZE.json exists. FREEZE.json lists the frozen strategy files with their
+SHA-256, the size (scale) of each, the blends, and the pass rule; it is committed and pushed BEFORE
+this script is run, so nothing can be tuned after seeing the result.
+
+  python scripts/holdout.py            -> results/holdout/holdout.json (+ printed table)
+
+Every candidate is scored as ONE account with hourly marks (daily strategies are placed on the hourly
+grid: decided at 00:00 UTC, funding charged at its real settlement hour):
+  dev      2021-01-01 .. H      (must reproduce the dev numbers: same weights on full data = no leak)
+  holdout  H .. T               (a fresh account opened at H)
+  full     2021-01-01 .. T
+"""
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import fable  # noqa: F401,E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+from fable.checks import load_strategy  # noqa: E402
+from fable.config import DEV_START, FREEZE_FILE, H, REPO  # noqa: E402
+from fable.data import load_d1x, load_h1  # noqa: E402
+from fable.engine import align_weights, backtest  # noqa: E402
+from fable.xs import attribution, daily_to_bars, trimmed_cagr  # noqa: E402
+
+OUT = REPO / "results" / "holdout"
+KEYS = ("cagr", "total_return", "max_dd", "calmar", "sharpe", "n_trades", "trades_per_week", "turnover_per_year",
+        "avg_gross", "max_gross_seen", "fees_paid", "funding_paid", "worst_month", "pct_months_up", "per_year")
+
+
+def sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def summarize(res, with_attr=True) -> dict:
+    m = res.metrics()
+    out = {k: m[k] for k in KEYS}
+    nav = res.nav
+    out["worst_24h"] = float((nav / nav.shift(24) - 1).min())
+    q = nav.resample("QS").last().pct_change().dropna()
+    out["per_quarter"] = {str(k.date()): float(v) for k, v in q.items()}
+    if with_attr:
+        a = attribution(res)
+        out.update({"price": a["price"], "funding": a["funding"], "fees": a["fees"], "long": a["long"], "short": a["short"],
+                    "pct_coins_up": a["pct_coins_up"], "n_coins": a["n_coins"], "top1": a["top1"], "top5": a["top5"],
+                    "top_names": a["top_names"], "bot_names": a["bot_names"], "cagr_without_5_best": trimmed_cagr(res, a, 5),
+                    "total": a["price"] + a["funding"]})
+    return out
+
+
+def main():
+    if not FREEZE_FILE.exists():
+        raise SystemExit("docs/FREEZE.json does not exist: freeze and push first")
+    fz = json.loads(FREEZE_FILE.read_text(encoding="utf-8"))
+    OUT.mkdir(parents=True, exist_ok=True)
+    if (OUT / "holdout.json").exists() and "--again" not in sys.argv:
+        raise SystemExit("the holdout was already read (results/holdout/holdout.json exists)")
+    pday = load_d1x(dev=False)
+    ph = load_h1(dev=False, fields=["fund_charge"])
+    pday_dev = load_d1x(dev=True)
+    T = ph.index[-1] + pd.Timedelta("1h")
+    print(f"H = {H}   T = {T}   holdout = {(T - H).days} days", flush=True)
+    weights, results = {}, {}
+    for c in fz["candidates"]:
+        path = REPO / c["file"]
+        if sha(path) != c["sha256"]:
+            raise SystemExit(f"{c['file']} changed after the freeze")
+        mod = load_strategy(path)
+        if getattr(mod, "BAR", "1D") == "1D":
+            wd = align_weights(mod.make_weights(pday), pday)
+            wd_dev = align_weights(mod.make_weights(pday_dev), pday_dev)
+            a, b = wd.loc[wd_dev.index].to_numpy(), wd_dev.to_numpy()
+            same = bool(np.allclose(a, b, rtol=1e-9, atol=1e-9))
+            w = daily_to_bars(wd, ph.index, "1h")
+        else:
+            w = align_weights(mod.make_weights(load_h1(dev=False)), ph)
+            same = None
+        w = w * float(c.get("scale", 1.0))
+        weights[c["name"]] = w
+        reb = getattr(mod, "REBALANCE", None)
+        r = {"file": c["file"], "scale": c.get("scale", 1.0), "weights_equal_on_dev_rows": same}
+        for seg, (s, e) in {"dev": (DEV_START, H), "holdout": (H, None), "full": (DEV_START, None)}.items():
+            r[seg] = summarize(backtest(w, ph, start=s, end=e, rebalance=reb))
+        r["holdout_2x_fees"] = summarize(backtest(w, ph, start=H, rebalance=reb, fee=0.002), with_attr=False)
+        r["holdout_one_day_late"] = summarize(backtest(w.shift(24).fillna(0.0), ph, start=H, rebalance=reb), with_attr=False)
+        results[c["name"]] = r
+        hh = r["holdout"]
+        print(f"{c['name']:28s} dev CAGR {r['dev']['cagr']:+.1%} DD {r['dev']['max_dd']:.1%} | HOLDOUT return {hh['total_return']:+.1%} "
+              f"DD {hh['max_dd']:.1%} Sharpe {hh['sharpe']:.2f} | weights equal on dev rows: {same}", flush=True)
+    for b in fz.get("blends", []):
+        w = sum(weights[n] * float(x) for n, x in b["parts"].items())
+        r = {"parts": b["parts"]}
+        for seg, (s, e) in {"dev": (DEV_START, H), "holdout": (H, None), "full": (DEV_START, None)}.items():
+            r[seg] = summarize(backtest(w, ph, start=s, end=e, rebalance=b.get("rebalance", "1D")))
+        results[b["name"]] = r
+        hh = r["holdout"]
+        print(f"{b['name']:28s} dev CAGR {r['dev']['cagr']:+.1%} DD {r['dev']['max_dd']:.1%} | HOLDOUT return {hh['total_return']:+.1%} "
+              f"DD {hh['max_dd']:.1%} Sharpe {hh['sharpe']:.2f}", flush=True)
+    (OUT / "holdout.json").write_text(json.dumps({"H": str(H), "T": str(T), "freeze": fz, "results": results}, indent=1, default=str),
+                                      encoding="utf-8")
+    print("written", OUT / "holdout.json")
+
+
+if __name__ == "__main__":
+    main()
