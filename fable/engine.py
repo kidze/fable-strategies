@@ -169,6 +169,11 @@ def _simulate(close, valid, w, fund, force, k0, k1, cap0, fee, max_gross, stop_d
             n_capped, n_prelist, n_deferred, blown, halted_at)
 
 
+def _ts(x) -> pd.Timestamp:
+    t = pd.Timestamp(x)
+    return t.tz_localize("UTC") if t.tzinfo is None else t
+
+
 def align_weights(weights: pd.DataFrame | pd.Series, panel: Panel) -> pd.DataFrame:
     """Weights on the exact grid and coin columns of the panel. A sparse index is held forward until
     the next row; NaN = flat; missing coins = flat."""
@@ -218,13 +223,13 @@ def backtest(weights, panel: Panel, start=None, end=None, fee: float = FEE_PER_S
     if start is None:
         k0 = 1
     else:
-        k0 = int(idx.searchsorted(pd.Timestamp(start), side="left"))
+        k0 = int(idx.searchsorted(_ts(start), side="left"))
     if k0 < 1 or k0 >= len(idx):
         raise ValueError("start must leave at least one bar before it")
     if end is None:
         k1 = len(idx) - 1
     else:
-        k1 = int(idx.searchsorted(pd.Timestamp(end) - bar, side="right")) - 1
+        k1 = int(idx.searchsorted(_ts(end) - bar, side="right")) - 1
     if k1 < k0:
         raise ValueError("empty window")
     close = np.ascontiguousarray(panel.f["close"].to_numpy(dtype=np.float64))

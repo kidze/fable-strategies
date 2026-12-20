@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import os
 import re
 import sys
 import threading
@@ -130,7 +131,7 @@ def fetch(key: str, size: int) -> str:
     r = _get(FILES + key)
     if r.status_code == 404:
         return "missing"
-    tmp = p.with_suffix(p.suffix + ".part")
+    tmp = p.with_suffix(p.suffix + f".part{os.getpid()}")   # two downloaders may run side by side
     tmp.write_bytes(r.content)
     try:
         with zipfile.ZipFile(tmp) as z:
