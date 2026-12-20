@@ -1,0 +1,15 @@
+# data and heavy outputs never go to git
+data/
+cache/
+results/**/*.parquet
+results/**/*.npy
+results/**/*.npz
+*.zip
+.venv/
+__pycache__/
+*.pyc
+.numba_cache/
+.ipynb_checkpoints/
+*.log
+key.txt
+.env
