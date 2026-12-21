@@ -1,8 +1,13 @@
 # fable-strategies
 
-Private lab: find tradable edges on crypto perpetual futures from raw data.
+Lab: find tradable edges on crypto perpetual futures from raw data.
 
-Started 2026-12-21. Raw input = 5-minute Binance USDT-perp candles plus any free
+**Status: retired on 2026-12-21. Never traded, on paper or with real money.** The main
+strategy failed its pre-registered test on the sealed final year; see
+`results/report/index.html` and `results/holdout/`. The data was local only and is deleted,
+so the scripts do not run as published.
+
+Started 2026-12-20. Raw input = 5-minute Binance USDT-perp candles plus any free
 public data. Everything here is research on historical data and paper results;
 nothing in this repo places orders.
 
