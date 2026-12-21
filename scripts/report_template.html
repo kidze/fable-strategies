@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fable lab sealed-year verdict</title>
+<meta name="claude:search" content="Research note on a crypto trading strategy lab: the result of testing frozen long-short, trend and timing books on a sealed final year of Binance perpetual futures data. Shows a pass or fail verdict per book, equity curves in percent, a coin-by-coin profit chart, and year-by-year tables. A backtest report card with hoverable charts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a research note. Verdict and rating ledger first, the one chart that shows the seal, then evidence tables. Left aligned, one column, wide tables scroll inside their own box. */
+:root {
+  color-scheme: light;
+  --page: #F5F6F8; --surface: #FFFFFF; --ink: #14181D; --ink-2: #4D5560; --rule: #D8DCE2;
+  --grid: #E7E7E7; --axis: #C2C2C2;
+  --s1: #257DE0; --s2: #F47230; --s3: #00B894; --s4: #F2A600; --neutral: #8A9099; --loss: #EC4647;
+  --good: #0AAC23; --good-ink: #006C10; --bad: #DC3C3D; --bad-ink: #B3261E;
+  --display: "Source Serif 4", "Iowan Old Style", Georgia, serif;
+  --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #111315; --surface: #191919; --ink: #EFEFEF; --ink-2: #B4B4B4; --rule: #343434;
+    --grid: #303030; --axis: #474747;
+    --s1: #338CED; --s2: #E76624; --s3: #00A888; --s4: #D28E05; --neutral: #8E8E8E; --loss: #EB6263;
+    --good: #0AAC23; --good-ink: #53C556; --bad: #DC3C3D; --bad-ink: #FF8E8A;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #111315; --surface: #191919; --ink: #EFEFEF; --ink-2: #B4B4B4; --rule: #343434;
+  --grid: #303030; --axis: #474747;
+  --s1: #338CED; --s2: #E76624; --s3: #00A888; --s4: #D28E05; --neutral: #8E8E8E; --loss: #EB6263;
+  --good: #0AAC23; --good-ink: #53C556; --bad: #DC3C3D; --bad-ink: #FF8E8A;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.55; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px 72px; }
+.mast { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding: 18px 0 14px; border-bottom: 1px solid var(--rule); font-size: 15px; color: var(--ink-2); }
+.mast strong { color: var(--ink); font-weight: 600; }
+.top { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 36px; align-items: start; padding: 36px 0 30px; }
+h1 { font-family: var(--display); font-weight: 600; font-size: clamp(30px, 4.3vw, 48px); line-height: 1.1; letter-spacing: -0.01em; margin: 0 0 18px; text-wrap: balance; }
+.lede { font-size: 20px; line-height: 1.5; margin: 0; max-width: 34em; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 26px; line-height: 1.2; margin: 0 0 12px; text-wrap: balance; }
+h3 { font-size: 17px; font-weight: 700; margin: 0 0 6px; }
+p { margin: 0 0 14px; max-width: 68ch; }
+section { padding: 34px 0 0; }
+.ledger { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 16px 18px 8px; }
+.ledger h3 { font-weight: 600; color: var(--ink-2); font-size: 15px; margin-bottom: 8px; }
+.ledger table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ledger td { padding: 9px 0; border-top: 1px solid var(--rule); vertical-align: baseline; font-size: 16px; }
+.ledger td.num { text-align: right; font-weight: 700; white-space: nowrap; padding-left: 10px; }
+.ledger td.st { white-space: nowrap; padding-right: 12px; width: 1%; }
+.ledger .sub { display: block; font-size: 14px; color: var(--ink-2); }
+.ledger tr.ctx td { color: var(--ink-2); font-weight: 400; }
+.ledger tr.ctx td.num { font-weight: 600; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: 15px; white-space: nowrap; }
+.pill svg { width: 15px; height: 15px; flex: none; }
+.pill.ok { color: var(--good-ink); } .pill.ok svg { color: var(--good); }
+.pill.no { color: var(--bad-ink); } .pill.no svg { color: var(--bad); }
+.pill.na { color: var(--ink-2); font-weight: 600; }
+.fig { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 16px 18px 12px; margin: 0 0 16px; position: relative; }
+.fig h3 { margin-bottom: 2px; }
+.fig .cap { font-size: 15px; color: var(--ink-2); margin: 0 0 8px; max-width: none; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 15px; color: var(--ink-2); margin: 0 0 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 3px solid currentColor; border-radius: 2px; }
+.legend i.box { width: 10px; height: 10px; border: 0; background: currentColor; border-radius: 2px; }
+.plot { width: 100%; position: relative; touch-action: pan-y; }
+.plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.plot text { font-family: var(--body); font-size: 13px; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+.plot text.strong { fill: var(--ink); font-weight: 600; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--rule); border-radius: 6px; padding: 8px 10px; font-size: 14px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,.14); min-width: 150px; z-index: 5; display: none; font-variant-numeric: tabular-nums; }
+.tip .d { color: var(--ink-2); margin-bottom: 3px; }
+.tip .r { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.tip .r b { margin-left: auto; padding-left: 14px; }
+.tip .k { width: 14px; height: 0; border-top: 3px solid; border-radius: 2px; flex: none; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 36px; }
+.calls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+.calls > div { padding: 16px 18px; border-left: 1px solid var(--rule); }
+.calls > div:first-child { border-left: 0; }
+.calls p { margin: 0; font-size: 16px; }
+.scroll { overflow-x: auto; margin: 0 0 14px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+table.t { border-collapse: collapse; width: 100%; font-size: 15.5px; font-variant-numeric: tabular-nums; }
+table.t th, table.t td { padding: 9px 12px; text-align: right; border-top: 1px solid var(--rule); white-space: nowrap; }
+table.t thead th { border-top: 0; font-weight: 600; color: var(--ink-2); vertical-align: bottom; white-space: normal; min-width: 76px; }
+table.t th:first-child, table.t td:first-child { text-align: left; white-space: normal; min-width: 150px; }
+table.t tr.hl td { font-weight: 700; }
+table.t td .m { display: inline-flex; align-items: center; gap: 5px; justify-content: flex-end; }
+table.t td .m svg { width: 13px; height: 13px; }
+table.t td .m.ok svg { color: var(--good); } table.t td .m.no svg { color: var(--bad); }
+table.t td.wrap2 { white-space: normal; text-align: left; min-width: 260px; }
+.note { font-size: 15px; color: var(--ink-2); max-width: 78ch; }
+ul.plain { margin: 0 0 14px; padding-left: 20px; max-width: 70ch; }
+ul.plain li { margin: 0 0 7px; }
+pre { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 14.5px; line-height: 1.45; margin: 0 0 12px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink); }
+footer { margin-top: 44px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 15px; color: var(--ink-2); }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+@media (max-width: 820px) {
+  .top, .two { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .calls { grid-template-columns: minmax(0, 1fr); }
+  .calls > div { border-left: 0; border-top: 1px solid var(--rule); }
+  .calls > div:first-child { border-top: 0; }
+  body { font-size: 16px; } .lede { font-size: 18px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="mast">
+  <span><strong>Fable strategies lab</strong></span>
+  <span>Report of __REPORT_DATE__. Prices and funding through __DATA_END__.</span>
+</div>
+
+<div class="top">
+  <div>
+    <h1>The main bet made 24% on a year it had never seen, and still failed my pass rule</h1>
+    <p class="lede">Bitcoin lost 47% over the same twelve months. The book cleared four of the five lines I fixed before looking and missed the fifth: two coins made the whole year's profit. I would not put real money on it today.</p>
+  </div>
+  <div class="ledger">
+    <h3>Sealed year, 20 Dec 2025 to 20 Dec 2026</h3>
+    <table>__LEDGER__</table>
+  </div>
+</div>
+
+<div class="fig">
+  <h3>The main bet since 2021</h3>
+  <p class="cap">One account at size 1.0 after fees and funding, growth in percent on a log scale.</p>
+  <div class="legend"><span style="color:var(--neutral)"><i></i><span style="color:var(--ink-2)">Years the strategy was built on</span></span><span style="color:var(--s1)"><i></i><span style="color:var(--ink-2)">Sealed year, opened once</span></span></div>
+  <div class="plot" id="chartA" role="img" aria-label="__ARIA_A__"></div>
+</div>
+
+<section>
+  <h2>What I would do</h2>
+  <div class="calls">
+    <div><h3>Real money: none yet</h3><p>Nothing here has earned it. The main bet failed my own rule, and the one book that passed is small and slow.</p></div>
+    <div><h3>Paper: the main bet at size 1.0</h3><p>Only if you want a forward test. It is free, the book has made money in six years out of six, and new months are the only clean evidence left. It needs a feed upgrade in the paper desk first. Your call.</p></div>
+    <div><h3>The trend sleeve passed</h3><p>It holds nothing today: it stays flat while Bitcoin is under its 100-day average. It earns in rallies and waits out falls.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>The five lines, book by book</h2>
+  <p>A book passes only if it clears every line on the sealed year at the size fixed in advance. The lines were pushed to GitHub before the year was opened.</p>
+  <div class="scroll">__T_RULE__</div>
+  <p class="note">Sizes: the main bet at 1.0. The sleeves at the size that gave a 20% worst fall on the test years. The fund holds the main bet at 1.10, the timing sleeve at 0.60 and the trend sleeve at 1.64. Line 5 is not applied to the timing sleeve because it trades only Bitcoin and Ether.</p>
+  <div class="fig">
+    <h3>The sealed year</h3>
+    <p class="cap">Each line starts at 0% on 20 Dec 2025. Fresh account, after fees and funding.</p>
+    <div class="legend">__LEGEND_B__</div>
+    <div class="plot" id="chartB" role="img" aria-label="__ARIA_B__"></div>
+  </div>
+</section>
+
+<section>
+  <h2>Why the main bet failed: two coins made the year</h2>
+  <div class="fig">
+    <h3>Each coin's share of the sealed year's result</h3>
+    <p class="cap">One bar per coin the book traded (__N_COINS__ coins), in percent of the account, before fees.</p>
+    <div class="legend"><span style="color:var(--s1)"><i class="box"></i><span style="color:var(--ink-2)">Coin added to the account</span></span><span style="color:var(--loss)"><i class="box"></i><span style="color:var(--ink-2)">Coin cost the account</span></span></div>
+    <div class="plot" id="chartC" role="img" aria-label="__ARIA_C__"></div>
+  </div>
+  <div class="two">
+    <div>
+      <p>__COIN_TEXT__</p>
+      <p>Line 5 exists for exactly this. A result that rests on two coins could as easily have gone the other way.</p>
+    </div>
+    <div>
+      <div class="scroll">__T_SOURCE__</div>
+      <p class="note">In all five test years the book also made money on price alone. In the sealed year it did not: without funding it would have lost 9.8%.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>The same five lines on every year</h2>
+  <p>I ran this table only after the read. I should have run it before fixing the rule. Line 5 is harsh on a single year for a book like this: three ordinary test years miss it too, two of them by a hair. So part of the fail is my rule being too strict.</p>
+  <p>Part of it is real. The sealed year misses line 5 by far more than any test year, and it is the first year that loses money without funding.</p>
+  <div class="scroll">__T_YEARS__</div>
+  <p class="note">Each year is run as a fresh account at size 1.0 with hourly marks, the way the sealed year was run.</p>
+</section>
+
+<section>
+  <h2>Which part of the score worked</h2>
+  <p>The main bet ranks coins on three things. Here each one is traded alone. This is a reading after the fact, so it is a clue and not a test.</p>
+  <div class="scroll">__T_PARTS__</div>
+  <p>The order-flow idea held up: traded alone it made about 30% on the sealed year, with a profit on price. The funding part lost 21% alone. It collected 47% in funding and gave back 62% on price, because the coins that pay you the most to hold them fell the hardest.</p>
+  <p>I added the funding part because it lifted the test years. Dropping it now would be tuning on the sealed year, so I am not offering that as a tested book. It is the first thing to watch on paper.</p>
+</section>
+
+<section>
+  <h2>What the main bet does</h2>
+  <div class="two">
+    <div>
+      <p>Every day at 00:00 UTC it looks at the 100 most traded Binance perps and scores each coin on three things:</p>
+      <ul class="plain">
+        <li>how much of its volume over 30 days was aggressive buying rather than aggressive selling,</li>
+        <li>how much that buying rose against the coin's own 180-day level,</li>
+        <li>how cheap it was to hold over the last 7 days (funding).</li>
+      </ul>
+      <p>It buys the 30 best and shorts the 30 worst in equal sizes, so the account barely depends on the market going up or down. One seventh of the book is renewed each day, and every position is re-sized daily.</p>
+      <p>That means about 90 small positions and trades worth about 12% of the account every day. It is a job for a bot.</p>
+    </div>
+    <div>
+      <div class="scroll">__T_KEY__</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>What can hurt it</h2>
+  <ul class="plain">
+    <li><strong>A few coins decide the year.</strong> In a year without a SIREN or an AKE, expect about zero.</li>
+    <li><strong>It leans on funding.</strong> A quarter of the test-year profit and all of the sealed-year profit was funding income, mostly from small coins with extreme rates. Those coins fall hard.</li>
+    <li><strong>Fills are worst where the profit is.</strong> I charged 10 bps a side. Small coins in a squeeze cost more than that.</li>
+    <li><strong>One year is short.</strong> A strategy with no edge at all clears lines 1 and 2 about three times in ten.</li>
+    <li><strong>The trend sleeve is timing-sensitive.</strong> Filled one day late it made 2.4% on the sealed year instead of 9.0%.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>If it goes on paper</h2>
+  <p>This is my proposal. It is not a rule of yours.</p>
+  <ul class="plain">
+    <li>Size 1.0 with the desk's 35% stop.</li>
+    <li>Three months will not prove it. They will only catch a broken book. A real read takes six to twelve months.</li>
+    <li>Watch two numbers: profit without the five best coins, and profit on price alone. Both were positive over the test years and both were negative on the sealed year.</li>
+    <li>Real money only after both have been positive over a stretch long enough to mean something.</li>
+  </ul>
+  <h3>See today's book</h3>
+  <pre>python live/today.py --equity 10000 --book strategies/lead_flow_v1.py:1.0</pre>
+  <p class="note">Read-only. It asks Binance's public data for prices and funding, prints coin, side and dollars, and places no order. On the last complete day it printed the same 89 positions as the research pipeline, to the last digit.</p>
+</section>
+
+<section>
+  <h2>Tried and dropped</h2>
+  <div class="scroll">__T_DROPPED__</div>
+</section>
+
+<section>
+  <h2>How it was checked</h2>
+  <ul class="plain">
+    <li><strong>The money.</strong> 13 hand-computed cases. An independent reviewer rebuilt the account from scratch and matched 1,815 daily values and 150,645 fills exactly.</li>
+    <li><strong>No peeking.</strong> Every strategy passes a test that deletes, scrambles and shocks all future data. Three leaks planted on purpose are caught.</li>
+    <li><strong>Dead coins included.</strong> All 677 USDT perps in Binance's public archive, delisted ones too.</li>
+    <li><strong>Costs.</strong> 10 bps a side, every funding payment, hourly marks, re-checked with 5-minute marks.</li>
+    <li><strong>Frozen first.</strong> Rule, files and sizes were pushed before the sealed year was opened (commit 485ff45). It was read once (commit 84fe429).</li>
+    <li><strong>What I knew beforehand.</strong> That 2026 was a crash year, and that trend with shorts had won your two earlier tournaments.</li>
+  </ul>
+</section>
+
+<footer>
+  Private repo fable-strategies. Rules in docs/SPEC.md, frozen files in docs/FREEZE.json, raw results in results/holdout/holdout.json.
+</footer>
+</div>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById('data').textContent);
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs, parent) { var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+  function txt(parent, x, y, s, attrs) { var t = el('text', Object.assign({ x: x, y: y }, attrs || {}), parent); t.textContent = s; return t; }
+  function pct(v, d) { if (v == null || isNaN(v)) return ''; var s = (Math.abs(v) * 100).toFixed(d == null ? 1 : d) + '%'; return (v > 0 ? '+' : v < 0 ? '\u2212' : '') + s; }
+  function day(s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function days(t0, n) { var a = [], s = day(t0); for (var i = 0; i < n; i++) a.push(s + i * 864e5); return a; }
+  function nice(ms) { var x = new Date(ms); return x.getUTCDate() + ' ' + MON[x.getUTCMonth()] + ' ' + x.getUTCFullYear(); }
+  function path(xs, ys) { var p = ''; for (var i = 0; i < xs.length; i++) p += (i ? 'L' : 'M') + xs[i].toFixed(1) + ' ' + ys[i].toFixed(1); return p; }
+  function tipFor(host) { var t = document.createElement('div'); t.className = 'tip'; host.appendChild(t); return t; }
+  function tipRow(t, color, name, val) { var r = document.createElement('div'); r.className = 'r'; if (color) { var k = document.createElement('span'); k.className = 'k'; k.style.borderTopColor = color; r.appendChild(k); } var n = document.createElement('span'); n.textContent = name; r.appendChild(n); var b = document.createElement('b'); b.textContent = val; r.appendChild(b); t.appendChild(r); }
+  function place(t, host, px, py) { t.style.display = 'block'; var w = t.offsetWidth, W = host.clientWidth; var x = px + 14; if (x + w > W) x = px - w - 14; if (x < 0) x = 0; t.style.left = x + 'px'; t.style.top = Math.max(0, py - 10) + 'px'; }
+  function nearest(arr, v) { var lo = 0, hi = arr.length - 1; while (hi - lo > 1) { var m = (lo + hi) >> 1; if (arr[m] < v) lo = m; else hi = m; } return (v - arr[lo] < arr[hi] - v) ? lo : hi; }
+  function cssv(n) { return 'var(--' + n + ')'; }
+
+  function chartA(host) {
+    host.innerHTML = '';
+    var W = Math.max(320, host.clientWidth), Hh = W < 560 ? 300 : 380, m = { l: 54, r: W < 560 ? 62 : 86, t: 22, b: 28 };
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + Hh, width: W, height: Hh }, host);
+    var d = D.A, g = d.g, n = g.length, ts = days(d.t0, n);
+    var x0 = ts[0], x1 = ts[n - 1], lo = Math.min.apply(null, g), hi = Math.max.apply(null, g);
+    var ly0 = Math.log((1 + lo) * 0.94), ly1 = Math.log((1 + hi) * 1.06);
+    function X(t) { return m.l + (t - x0) / (x1 - x0) * (W - m.l - m.r); }
+    function Y(v) { return Hh - m.b - (Math.log(1 + v) - ly0) / (ly1 - ly0) * (Hh - m.t - m.b); }
+    [0, 1, 2, 3, 4].forEach(function (v) { if (v > hi) return; el('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: v === 0 ? cssv('axis') : cssv('grid'), 'stroke-width': 1 }, svg); txt(svg, m.l - 8, Y(v) + 4, v === 0 ? '0%' : pct(v, 0), { 'text-anchor': 'end' }); });
+    for (var y = 2021; y <= 2026; y++) { var tx = Date.UTC(y, 0, 1); if (tx < x0 || tx > x1) continue; txt(svg, X(tx), Hh - 8, String(y), { 'text-anchor': y === 2021 ? 'start' : 'middle' }); el('line', { x1: X(tx), x2: X(tx), y1: Hh - m.b, y2: Hh - m.b + 4, stroke: cssv('axis') }, svg); }
+    var k = d.seal, xs = ts.map(X), ys = g.map(Y);
+    el('line', { x1: xs[k], x2: xs[k], y1: m.t - 4, y2: Hh - m.b, stroke: cssv('ink-2'), 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }, svg);
+    txt(svg, xs[k] - 8, m.t + 6, 'Sealed from 20 Dec 2025', { 'text-anchor': 'end' });
+    el('path', { d: path(xs.slice(0, k + 1), ys.slice(0, k + 1)), fill: 'none', stroke: cssv('neutral'), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    el('path', { d: path(xs.slice(k), ys.slice(k)), fill: 'none', stroke: cssv('s1'), 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg);
+    el('circle', { cx: xs[n - 1], cy: ys[n - 1], r: 4.5, fill: cssv('s1'), stroke: cssv('surface'), 'stroke-width': 2 }, svg);
+    txt(svg, xs[n - 1] + 9, ys[n - 1] - 2, pct(g[n - 1], 0), { 'class': 'strong' });
+    txt(svg, xs[n - 1] + 9, ys[n - 1] + 14, 'since 2021');
+    var cross = el('line', { y1: m.t - 4, y2: Hh - m.b, stroke: cssv('ink-2'), 'stroke-width': 1, visibility: 'hidden' }, svg);
+    var dot = el('circle', { r: 4.5, fill: cssv('s1'), stroke: cssv('surface'), 'stroke-width': 2, visibility: 'hidden' }, svg);
+    var tip = tipFor(host);
+    function move(ev) {
+      var r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * (W / r.width);
+      var i = nearest(xs, Math.min(Math.max(px, m.l), W - m.r));
+      cross.setAttribute('x1', xs[i]); cross.setAttribute('x2', xs[i]); cross.setAttribute('visibility', 'visible');
+      dot.setAttribute('cx', xs[i]); dot.setAttribute('cy', ys[i]); dot.setAttribute('visibility', 'visible'); dot.setAttribute('fill', i >= k ? cssv('s1') : cssv('neutral'));
+      tip.textContent = ''; var dd = document.createElement('div'); dd.className = 'd'; dd.textContent = nice(ts[i]); tip.appendChild(dd);
+      tipRow(tip, null, 'Since Jan 2021', pct(g[i], 0));
+      if (i >= k) tipRow(tip, null, 'Since the seal', pct((1 + g[i]) / (1 + g[k]) - 1, 1));
+      place(tip, host, xs[i] * (r.width / W), ys[i] * (r.height / Hh));
+    }
+    function leave() { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; }
+    svg.addEventListener('pointermove', move); svg.addEventListener('pointerdown', move); svg.addEventListener('pointerleave', leave);
+  }
+
+  function chartB(host) {
+    host.innerHTML = '';
+    var W = Math.max(320, host.clientWidth), Hh = W < 560 ? 310 : 380, m = { l: 50, r: 64, t: 14, b: 28 };
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + Hh, width: W, height: Hh }, host);
+    var d = D.B, S = d.series, n = S[0].v.length, ts = days(d.t0, n);
+    var lo = 0, hi = 0; S.forEach(function (s) { s.v.forEach(function (v) { if (v < lo) lo = v; if (v > hi) hi = v; }); });
+    var y0 = Math.floor(lo * 5) / 5, y1 = Math.ceil(hi * 5) / 5;
+    function X(t) { return m.l + (t - ts[0]) / (ts[n - 1] - ts[0]) * (W - m.l - m.r); }
+    function Y(v) { return Hh - m.b - (v - y0) / (y1 - y0) * (Hh - m.t - m.b); }
+    for (var v = y0; v <= y1 + 1e-9; v += 0.2) { var vv = Math.round(v * 5) / 5; el('line', { x1: m.l, x2: W - m.r, y1: Y(vv), y2: Y(vv), stroke: vv === 0 ? cssv('axis') : cssv('grid'), 'stroke-width': 1 }, svg); txt(svg, m.l - 8, Y(vv) + 4, vv === 0 ? '0%' : pct(vv, 0), { 'text-anchor': 'end' }); }
+    for (var mo = 0; mo < 12; mo += (W < 560 ? 3 : 2)) { var tx = Date.UTC(2026, mo, 1); txt(svg, X(tx), Hh - 8, MON[mo] + (mo === 0 ? ' 2026' : ''), { 'text-anchor': 'middle' }); el('line', { x1: X(tx), x2: X(tx), y1: Hh - m.b, y2: Hh - m.b + 4, stroke: cssv('axis') }, svg); }
+    var xs = ts.map(X), ends = [];
+    S.slice().reverse().forEach(function (s) { var ys = s.v.map(Y); el('path', { d: path(xs, ys), fill: 'none', stroke: cssv(s.c), 'stroke-width': s.k === 'main' ? 2.5 : 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg); el('circle', { cx: xs[n - 1], cy: ys[n - 1], r: 4, fill: cssv(s.c), stroke: cssv('surface'), 'stroke-width': 2 }, svg); ends.push({ y: ys[n - 1], s: s }); });
+    ends.sort(function (a, b) { return a.y - b.y; });
+    for (var i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
+    ends.forEach(function (e) { txt(svg, xs[n - 1] + 9, e.y + 4, pct(e.s.v[n - 1], 0), { 'class': 'strong' }); });
+    var cross = el('line', { y1: m.t, y2: Hh - m.b, stroke: cssv('ink-2'), 'stroke-width': 1, visibility: 'hidden' }, svg);
+    var tip = tipFor(host);
+    function move(ev) {
+      var r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * (W / r.width);
+      var i = nearest(xs, Math.min(Math.max(px, m.l), W - m.r));
+      cross.setAttribute('x1', xs[i]); cross.setAttribute('x2', xs[i]); cross.setAttribute('visibility', 'visible');
+      tip.textContent = ''; var dd = document.createElement('div'); dd.className = 'd'; dd.textContent = nice(ts[i]); tip.appendChild(dd);
+      S.forEach(function (s) { tipRow(tip, cssv(s.c), s.name, pct(s.v[i], 1)); });
+      place(tip, host, xs[i] * (r.width / W), 30);
+    }
+    function leave() { cross.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; }
+    svg.addEventListener('pointermove', move); svg.addEventListener('pointerdown', move); svg.addEventListener('pointerleave', leave);
+  }
+
+  function chartC(host) {
+    host.innerHTML = '';
+    var W = Math.max(320, host.clientWidth), Hh = W < 560 ? 280 : 320, m = { l: 50, r: 12, t: 24, b: 14 };
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + Hh, width: W, height: Hh }, host);
+    var d = D.C, n = d.length, hi = d[0][1], lo = d[n - 1][1];
+    var y1 = Math.ceil(hi * 20) / 20, y0 = Math.floor(lo * 20) / 20;
+    var step = (W - m.l - m.r) / n, bw = Math.max(1, Math.min(6, step - 1));
+    function X(i) { return m.l + i * step + (step - bw) / 2; }
+    function Y(v) { return Hh - m.b - (v - y0) / (y1 - y0) * (Hh - m.t - m.b); }
+    for (var v = y0; v <= y1 + 1e-9; v += 0.05) { var vv = Math.round(v * 20) / 20; el('line', { x1: m.l, x2: W - m.r, y1: Y(vv), y2: Y(vv), stroke: vv === 0 ? cssv('axis') : cssv('grid'), 'stroke-width': 1 }, svg); txt(svg, m.l - 8, Y(vv) + 4, vv === 0 ? '0%' : pct(vv, 0), { 'text-anchor': 'end' }); }
+    var bars = [];
+    d.forEach(function (c, i) { var v = c[1], yv = Y(v), yz = Y(0); bars.push(el('rect', { x: X(i), y: Math.min(yv, yz), width: bw, height: Math.max(0.8, Math.abs(yv - yz)), fill: v >= 0 ? cssv('s1') : cssv('loss'), rx: Math.min(1.5, bw / 2) }, svg)); });
+    function lab(i, anchor, dx, dy) { var c = d[i]; var t = txt(svg, X(i) + dx, Y(c[1]) + dy, c[0].toUpperCase() + ' ' + pct(c[1], 1), { 'class': 'strong', 'text-anchor': anchor }); return t; }
+    lab(0, 'start', bw + 6, 10); lab(1, 'start', bw + 6, 10); lab(n - 1, 'end', -6, -2);
+    var tip = tipFor(host), cur = -1;
+    function move(ev) {
+      var r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * (W / r.width);
+      var i = Math.min(n - 1, Math.max(0, Math.floor((px - m.l) / step)));
+      if (cur >= 0) bars[cur].setAttribute('opacity', 1); cur = i; bars[i].setAttribute('opacity', 0.55);
+      tip.textContent = ''; var dd = document.createElement('div'); dd.className = 'd'; dd.textContent = 'Coin ' + (i + 1) + ' of ' + n + ', best first'; tip.appendChild(dd);
+      tipRow(tip, null, d[i][0].toUpperCase(), pct(d[i][1], 2));
+      place(tip, host, (X(i) + bw / 2) * (r.width / W), Y(Math.max(d[i][1], 0)) * (r.height / Hh));
+    }
+    function leave() { if (cur >= 0) bars[cur].setAttribute('opacity', 1); cur = -1; tip.style.display = 'none'; }
+    svg.addEventListener('pointermove', move); svg.addEventListener('pointerdown', move); svg.addEventListener('pointerleave', leave);
+  }
+
+  function draw() { chartA(document.getElementById('chartA')); chartB(document.getElementById('chartB')); chartC(document.getElementById('chartC')); }
+  draw();
+  var to = null, lastW = window.innerWidth;
+  window.addEventListener('resize', function () { if (window.innerWidth === lastW) return; lastW = window.innerWidth; clearTimeout(to); to = setTimeout(draw, 120); });
+})();
+</script>
+</body>
+</html>

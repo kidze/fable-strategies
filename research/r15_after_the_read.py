@@ -94,8 +94,8 @@ def main():
     res = backtest(w, ph, start=str(H.date()), rebalance="1D")
     bd = res.nav.resample("1D").last().pct_change().dropna()
     btc = c["btc"].pct_change()
-    j = pd.concat([bd.rename("book"), ew.shift(-0).reindex(bd.index - pd.Timedelta("1D")).set_axis(bd.index).rename("alts"),
-                   btc.reindex(bd.index - pd.Timedelta("1D")).set_axis(bd.index).rename("btc")], axis=1).dropna()
+    # same calendar day (an earlier version of this script matched the book's day with the market's day before: wrong)
+    j = pd.concat([bd.rename("book"), ew.reindex(bd.index).rename("alts"), btc.reindex(bd.index).rename("btc")], axis=1).dropna()
     print("\n3. sealed year: equal-weight top-100 perps", f"{nav.iloc[-1] - 1:+.1%}", "| worst fall", f"{(nav / nav.cummax() - 1).min():+.1%}",
           "| BTC", f"{c['btc'][seal].iloc[-1] / c['btc'][seal].iloc[0] - 1:+.1%}")
     print("   book vs alts: correlation", round(j.book.corr(j.alts), 2), "beta", round(np.cov(j.book, j.alts)[0, 1] / j.alts.var(), 3),

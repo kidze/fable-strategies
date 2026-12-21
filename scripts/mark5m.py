@@ -9,6 +9,7 @@ again, so the result is slightly conservative). --sealed also covers the last 12
 only after docs/FREEZE.json exists.
 """
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -86,6 +87,13 @@ def main():
     out = Path("results") / "mark5m"
     out.mkdir(parents=True, exist_ok=True)
     nav.resample("1h").last().to_frame("nav").to_parquet(out / f"{Path(a.file).stem}{'_sealed' if a.sealed else ''}.parquet")
+    # the headline numbers of the 5-minute series itself (the saved parquet is only an hourly sample of it)
+    sm = out / "summary.json"
+    d = json.loads(sm.read_text(encoding="utf-8")) if sm.exists() else {}
+    d.setdefault(Path(a.file).stem, {})["sealed" if a.sealed else "dev"] = {
+        "from": str(nav.index[0]), "to": str(nav.index[-1]), "scale": a.scale, "cagr": float(cagr), "max_dd": float(dd.min()),
+        "max_dd_at": str(dd.idxmin()), "touched_35": bool(dd.min() <= -0.35)}
+    sm.write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

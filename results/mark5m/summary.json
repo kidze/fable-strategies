@@ -1,0 +1,24 @@
+{
+ "lead_flow_v1": {
+  "dev": {
+   "from": "2021-01-01 00:00:00+00:00",
+   "to": "2025-12-20 00:00:00+00:00",
+   "scale": 1.0,
+   "cagr": 0.331,
+   "max_dd": -0.171,
+   "max_dd_at": "2024-03-05 03:45:00+00:00",
+   "touched_35": false,
+   "note": "from the run's printed line (rounded to 0.1%)"
+  },
+  "sealed": {
+   "from": "2025-12-20 00:00:00+00:00",
+   "to": "2026-12-20 00:00:00+00:00",
+   "scale": 1.0,
+   "cagr": 0.255,
+   "max_dd": -0.158,
+   "max_dd_at": "2026-08-22 04:35:00+00:00",
+   "touched_35": false,
+   "note": "from the run's printed line (rounded to 0.1%)"
+  }
+ }
+}
