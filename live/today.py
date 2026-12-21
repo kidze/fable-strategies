@@ -91,12 +91,16 @@ def funding(now: pd.Timestamp, days: int = 40) -> pd.DataFrame:
         last = int(rows[-1]["fundingTime"])
         if len(rows) < 1000:
             break
-        start = last + 1 if last >= start else start + 1
+        # Hundreds of symbols settle in the same millisecond, so a page of 1000 usually ends in the middle
+        # of one settlement. The next page starts AT that time again (duplicates are dropped below);
+        # starting after it would silently lose the rest of that settlement.
+        start = last if last > start else start + 1
         time.sleep(0.7)                                       # this endpoint allows 500 calls / 5 min
     f = pd.DataFrame(out)
     f["time"] = pd.to_datetime(f["fundingTime"].astype("int64"), unit="ms", utc=True).dt.round("1min")
     f["rate"] = f["fundingRate"].astype("float64")
-    return f[["symbol", "time", "rate"]].drop_duplicates(["symbol", "time"])
+    f = f.drop_duplicates(["symbol", "fundingTime"])
+    return f[["symbol", "time", "rate"]]
 
 
 def build_panel(now: pd.Timestamp):
